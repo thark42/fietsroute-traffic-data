@@ -1,0 +1,32 @@
+name: Update closures
+on:
+  schedule:
+    - cron: "23 */2 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+  actions: write
+concurrency: update
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: node test.mjs
+      - run: node build.mjs closures.json
+      # One commit without history, so the repository stays small.
+      - name: Publish on the data branch
+        run: |
+          mkdir out && mv closures.json out/ && cd out
+          git init -q -b data
+          git add closures.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Closures $(date -u +%FT%RZ)"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
+      # GitHub pauses schedules after 60 days without activity; this resets it.
+      - name: Keep the schedule on
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/update.yml/enable"
