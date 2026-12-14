@@ -1,6 +1,6 @@
 // node test.mjs — checks on made-up feed records.
 import assert from "node:assert/strict";
-import { cleanText, linesOf, parseSituation, timesOf } from "./build.mjs";
+import { bridgeNotices, cleanText, linesOf, parseBridgeOpening, parseSituation, timesOf } from "./build.mjs";
 import { barrierCode, barriersOf, bridgesOf } from "./osm.mjs";
 
 assert.equal(cleanText("Bel 06-12345678 of mail jan@example.nl &amp; wacht"), "Bel of mail & wacht");
@@ -48,6 +48,19 @@ assert.equal(r.effect, "Restrictions for cyclists and pedestrians");
 assert.equal(p(slow("Snelheidsbeperking")), null, "other effects without a closure");
 assert.equal(p(slow("Beperking voor langzaam verkeer", "<loc:latitude>51.0</loc:latitude><loc:longitude>5.5</loc:longitude>")), null, "outside the area");
 assert.equal(p(works, closure("bicycle")).restriction, undefined, "a closure is not a restriction");
+// Bridge openings
+const opening = (a, b, lat = 52.07, code = "NLX1") => `<sit:situation id="BMS01_${code}_${a}"><com:overallStartTime>${iso(a)}</com:overallStartTime>${b ? `<com:overallEndTime>${iso(b)}</com:overallEndTime>` : ""}<loc:externalLocationCode>${code}</loc:externalLocationCode><loc:latitude>${lat}</loc:latitude><loc:longitude>4.3</loc:longitude></sit:situation>`;
+const o1 = parseBridgeOpening(opening(T0 + 100, T0 + 460), T0, T0 + DAY);
+assert.deepEqual(o1, { code: "NLX1", at: [4.3, 52.07], period: [T0 + 100, T0 + 460] });
+assert.equal(parseBridgeOpening(opening(T0 + 100, null), T0, T0 + DAY), null, "going on now, no end");
+assert.equal(parseBridgeOpening(opening(T0 + 100, T0 + 460, 51.0), T0, T0 + DAY), null, "outside the area");
+assert.equal(parseBridgeOpening(opening(T0 - 900, T0 - 600), T0, T0 + DAY), null, "past");
+const o2 = parseBridgeOpening(opening(T0 + 50, T0 + 300), T0, T0 + DAY);
+const bn = bridgeNotices([o1, o2], [{ line: [[4.3005, 52.0701]], name: "Testbrug" }, { line: [[4.3, 52.07]] }]);
+assert.equal(bn.length, 1);
+assert.deepEqual(bn[0], { id: "bridge:NLX1", kind: "bridge", place: "Testbrug", by: "", times: [[T0 + 50, T0 + 300], [T0 + 100, T0 + 460]], closures: [], at: [4.3, 52.07] });
+assert.equal(bridgeNotices([o1], [{ line: [[4.31, 52.07]], name: "Far" }])[0].place, "", "no OSM bridge near");
+
 // OSM files
 assert.deepEqual(["single", "double", "diagonal", "tilted", "triple", "swing", undefined].map(barrierCode), ["s", "d", "d", "d", "t", "u", "u"]);
 assert.deepEqual(barriersOf([{ type: "node", lon: 4.3000001, lat: 52.07, tags: { cycle_barrier: "double" } }, { type: "way" }]), [[4.3, 52.07, "d"]]);

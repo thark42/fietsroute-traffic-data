@@ -10,7 +10,9 @@
 // not say whom they apply to ("maybe": the feed does not tell "cars only"
 // from "everyone"), with the bicycle detours; and public events with an
 // effect on traffic; and works marked "restriction for cyclists and
-// pedestrians" (a point, restriction: true). Closures for other vehicles only, and motorway works
+// pedestrians" (a point, restriction: true); and planned bridge openings
+// (kind "bridge", one notice per bridge with a period per opening, from
+// the openings feed). Closures for other vehicles only, and motorway works
 // of Rijkswaterstaat, are left out. Phone numbers and e-mail addresses in
 // the notes are removed, and notes naming a contact person are dropped.
 import { createReadStream, writeFileSync } from "node:fs";
@@ -19,6 +21,11 @@ import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 
 export const FEED = "https://opendata.ndw.nu/planningsfeed_wegwerkzaamheden_en_evenementen.xml.gz";
+export const BRIDGE_FEED = "https://opendata.ndw.nu/planningsfeed_brugopeningen.xml.gz";
+/** Movable bridges from OpenStreetMap (osm.mjs), for the names of bridges in the openings feed. */
+export const OSM_BRIDGES = "https://raw.githubusercontent.com/thark42/fietsroute-traffic-data/osm/bridges.json";
+/** An OSM bridge this close to an NDW bridge point gives it its name. */
+const BRIDGE_NAME_M = 150;
 /** [minLon, minLat, maxLon, maxLat] */
 export const AREA = [4.1, 51.9, 4.6, 52.25];
 export const DAYS = 14;
@@ -211,6 +218,44 @@ export function parseSituation(xml, from, to) {
   return out;
 }
 
+const metres = (a, b) => Math.hypot((a[0] - b[0]) * 111320 * Math.cos((a[1] * Math.PI) / 180), (a[1] - b[1]) * 110540);
+
+/**
+ * Planned openings of one bridge situation: { code, at, period } when in the
+ * area and between from and to; null otherwise. Openings without an end
+ * (going on now) are left out: the file is two hours old by the time it is read.
+ */
+export function parseBridgeOpening(xml, from, to) {
+  const lat = Number(one(xml, /<loc:latitude>([^<]*)/));
+  const lon = Number(one(xml, /<loc:longitude>([^<]*)/));
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (lon < AREA[0] || lon > AREA[2] || lat < AREA[1] || lat > AREA[3]) return null;
+  const s = sec(one(xml, /<com:overallStartTime>([^<]*)/) ?? "");
+  const e = sec(one(xml, /<com:overallEndTime>([^<]*)/) ?? "");
+  if (!Number.isFinite(s) || !Number.isFinite(e) || e < from || s > to) return null;
+  const code = one(xml, /<loc:externalLocationCode>([^<]*)/) ?? `${lon.toFixed(5)},${lat.toFixed(5)}`;
+  return { code, at: [Math.round(lon * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6], period: [s, e] };
+}
+
+/** One notice per bridge, named after the nearest named OSM movable bridge within BRIDGE_NAME_M. */
+export function bridgeNotices(openings, osmBridges = []) {
+  const by = new Map();
+  for (const o of openings) {
+    const b = by.get(o.code) ?? { code: o.code, at: o.at, times: [] };
+    b.times.push(o.period);
+    by.set(o.code, b);
+  }
+  return [...by.values()].map((b) => {
+    let name = "", best = BRIDGE_NAME_M;
+    for (const ob of osmBridges)
+      for (const p of ob.name ? ob.line : []) {
+        const d = metres(b.at, p);
+        if (d < best) [best, name] = [d, ob.name];
+      }
+    return { id: `bridge:${b.code}`, kind: "bridge", place: name, by: "", times: b.times.sort((x, y) => x[0] - y[0]), closures: [], at: b.at };
+  });
+}
+
 /** Calls fn with the XML of each situation; returns the feed's publication time. */
 export async function eachSituation(stream, fn) {
   let buf = "", published;
@@ -253,6 +298,24 @@ async function main() {
   // Better to keep the previous file than to publish an empty or old one.
   if (!published || (now - sec(published)) / 3600 > MAX_FEED_AGE_H) throw new Error(`feed is old: ${published}`);
   if (notices.length < MIN_NOTICES) throw new Error(`only ${notices.length} notices of ${seen} situations`);
+  // Bridge openings: optional, a failure leaves them out.
+  try {
+    const openings = [];
+    const res = await fetch(BRIDGE_FEED);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    await eachSituation(Readable.fromWeb(res.body).pipe(createGunzip()), (xml) => {
+      const o = parseBridgeOpening(xml, now, now + DAYS * 86400);
+      if (o) openings.push(o);
+    });
+    let osm = [];
+    try {
+      const r = await fetch(OSM_BRIDGES);
+      if (r.ok) osm = (await r.json()).bridges ?? [];
+    } catch {}
+    notices.push(...bridgeNotices(openings, osm));
+  } catch (e) {
+    console.log(`bridge openings left out: ${e.message}`);
+  }
   notices.sort((a, b) => a.id.localeCompare(b.id));
   const json = JSON.stringify({
     v: 1, source: "NDW open data (CC0)", published: sec(published), generated: now, area: AREA, days: DAYS, notices,
@@ -261,6 +324,6 @@ async function main() {
   const count = (b) => notices.filter((n) => n.closures.some((c) => c.bike === b)).length;
   console.log(`${seen} situations, ${notices.length} kept: ${count("closed")} closed for bikes, ${count("maybe")} unclear, ` +
     `${notices.filter((n) => n.restriction).length} restrictions, ` +
-    `${notices.filter((n) => n.kind === "event").length} events; ${json.length} bytes`);
+    `${notices.filter((n) => n.kind === "event").length} events, ${notices.filter((n) => n.kind === "bridge").length} bridges with openings; ${json.length} bytes`);
 }
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) await main();

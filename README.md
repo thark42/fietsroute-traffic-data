@@ -14,7 +14,7 @@ is about 175 MB of XML, too much for a phone.
 
 | Field | Meaning |
 |---|---|
-| `kind` | `works` or `event` (with `eventType`, e.g. `bicycleRace`, `market`) |
+| `kind` | `works`, `event` (with `eventType`, e.g. `bicycleRace`, `market`), or `bridge`: planned openings of a movable bridge (`at`, a period in `times` per opening, `place` from OpenStreetMap when known; from NDW's bridge openings feed) |
 | `place`, `by` | street and town, road authority |
 | `what`, `effect` | the feed's fixed phrases, in English |
 | `notes` | free text, in Dutch except for common phrases |

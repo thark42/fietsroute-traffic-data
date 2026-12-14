@@ -34,7 +34,7 @@ export function barriersOf(elements) {
 
 export function bridgesOf(elements) {
   return elements
-    .filter((x) => x.type === "way" && Array.isArray(x.geometry) && x.geometry.length >= 2 && x.tags?.highway)
+    .filter((x) => x.type === "way" && Array.isArray(x.geometry) && x.geometry.length >= 2 && x.tags?.highway && x.tags["bridge:movable"] !== "no")
     .map((x) => {
       const b = { line: x.geometry.map((p) => [r6(p.lon), r6(p.lat)]), movable: String(x.tags["bridge:movable"]) };
       const name = x.tags["bridge:name"] ?? x.tags.name;
