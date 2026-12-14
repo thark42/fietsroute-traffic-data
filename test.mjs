@@ -1,6 +1,7 @@
 // node test.mjs — checks on made-up feed records.
 import assert from "node:assert/strict";
 import { cleanText, linesOf, parseSituation, timesOf } from "./build.mjs";
+import { barrierCode, barriersOf, bridgesOf } from "./osm.mjs";
 
 assert.equal(cleanText("Bel 06-12345678 of mail jan@example.nl &amp; wacht"), "Bel of mail & wacht");
 assert.equal(cleanText("tel 070 123 45 67, +31 6 1234 5678."), "tel ,");
@@ -47,4 +48,11 @@ assert.equal(r.effect, "Restrictions for cyclists and pedestrians");
 assert.equal(p(slow("Snelheidsbeperking")), null, "other effects without a closure");
 assert.equal(p(slow("Beperking voor langzaam verkeer", "<loc:latitude>51.0</loc:latitude><loc:longitude>5.5</loc:longitude>")), null, "outside the area");
 assert.equal(p(works, closure("bicycle")).restriction, undefined, "a closure is not a restriction");
+// OSM files
+assert.deepEqual(["single", "double", "diagonal", "tilted", "triple", "swing", undefined].map(barrierCode), ["s", "d", "d", "d", "t", "u", "u"]);
+assert.deepEqual(barriersOf([{ type: "node", lon: 4.3000001, lat: 52.07, tags: { cycle_barrier: "double" } }, { type: "way" }]), [[4.3, 52.07, "d"]]);
+assert.deepEqual(bridgesOf([
+  { type: "way", tags: { highway: "cycleway", "bridge:movable": "bascule", "bridge:name": "Testbrug" }, geometry: [{ lon: 4.3, lat: 52.07 }, { lon: 4.3001, lat: 52.0701 }] },
+  { type: "way", tags: { railway: "rail", "bridge:movable": "swing" }, geometry: [{ lon: 4.3, lat: 52.07 }, { lon: 4.31, lat: 52.07 }] },
+]), [{ line: [[4.3, 52.07], [4.3001, 52.0701]], movable: "bascule", name: "Testbrug" }]);
 console.log("all checks passed");

@@ -1,0 +1,32 @@
+name: Update OSM data
+on:
+  schedule:
+    - cron: "43 3 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [osm.mjs, .github/workflows/osm.yml]
+permissions:
+  contents: write
+  actions: write
+concurrency: osm
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: node test.mjs
+      - run: mkdir out && node osm.mjs out
+      # One commit without history, on its own branch (the closures job replaces "data").
+      - name: Publish on the osm branch
+        run: |
+          cd out
+          git init -q -b osm
+          git add cycle-barriers.json bridges.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "OSM data $(date -u +%F)"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" osm
+      - name: Keep the schedule on
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/osm.yml/enable"

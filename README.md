@@ -34,6 +34,13 @@ phone numbers, e-mail addresses and notes that name a contact person.
 No guarantees: the source can be incomplete or late. Follow the signs on the
 road.
 
+## OpenStreetMap files (branch `osm`, weekly)
+
+`cycle-barriers.json`: bike barriers with their kind (`[lon, lat, code]`: `s`
+single, `d` double, also diagonal and tilted, `t` triple, `u` unknown).
+`bridges.json`: movable bridges on roads and paths (`line`, `movable`, `name`).
+OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/).
+
 ## Licence
 
 Data: NDW open data, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
