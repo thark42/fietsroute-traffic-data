@@ -44,26 +44,54 @@ export function bridgesOf(elements) {
     .sort((a, b) => a.line[0][0] - b.line[0][0] || a.line[0][1] - b.line[0][1]);
 }
 
-async function overpass(url, query) {
+const SERVERS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
+  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+];
+
+async function ask(url, query) {
   const res = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": "fietsroute-traffic-data" },
     body: "data=" + encodeURIComponent(query),
+    signal: AbortSignal.timeout(240_000),
   });
-  if (!res.ok) throw new Error(`Overpass: HTTP ${res.status}`);
-  return (await res.json()).elements ?? [];
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const body = await res.text();
+  // A busy server can answer 200 with an HTML error page, or JSON with a runtime error.
+  const json = JSON.parse(body);
+  if (typeof json.remark === "string" && /error/i.test(json.remark)) throw new Error(json.remark.slice(0, 200));
+  return json.elements ?? [];
+}
+
+/** Each server in turn, twice round, with a pause between tries. */
+async function overpass(urls, query) {
+  let last;
+  for (let round = 0; round < 2; round++)
+    for (const url of urls) {
+      try {
+        return await ask(url, query);
+      } catch (e) {
+        last = e;
+        console.log(`${new URL(url).host}: ${e.message.slice(0, 200)}`);
+        await new Promise((r) => setTimeout(r, 15_000));
+      }
+    }
+  throw new Error(`Overpass: no server answered (${last?.message})`);
 }
 
 async function main() {
-  const [dir, url = "https://overpass-api.de/api/interpreter"] = process.argv.slice(2);
+  const [dir, url] = process.argv.slice(2);
+  const urls = url ? [url] : SERVERS;
   if (!dir) throw new Error("usage: node osm.mjs <outDir> [OVERPASS_URL]");
   const [w, s, e, n] = AREA;
   const box = `(${s},${w},${n},${e})`;
   const day = new Date().toISOString().slice(0, 10);
-  const barriers = barriersOf(await overpass(url, `[out:json][timeout:180];node["barrier"="cycle_barrier"]${box};out;`));
+  const barriers = barriersOf(await overpass(urls, `[out:json][timeout:180];node["barrier"="cycle_barrier"]${box};out;`));
   // Better to keep the previous file than to publish a broken one.
   if (barriers.length < MIN_BARRIERS) throw new Error(`only ${barriers.length} barriers`);
-  const bridges = bridgesOf(await overpass(url, `[out:json][timeout:180];way["bridge:movable"]["highway"]${box};out tags geom;`));
+  const bridges = bridgesOf(await overpass(urls, `[out:json][timeout:180];way["bridge:movable"]["highway"]${box};out tags geom;`));
   const source = (what) => `OpenStreetMap contributors (ODbL), ${what} via Overpass, ${day}`;
   writeFileSync(`${dir}/cycle-barriers.json`, JSON.stringify({ source: source("barrier=cycle_barrier"), area: AREA, barriers }) + "\n");
   writeFileSync(`${dir}/bridges.json`, JSON.stringify({ v: 1, source: source("bridge:movable"), area: AREA, bridges }) + "\n");
