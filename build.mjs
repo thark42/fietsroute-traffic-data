@@ -9,7 +9,8 @@
 // Kept: carriageway closures that apply to bicycles ("closed") or that do
 // not say whom they apply to ("maybe": the feed does not tell "cars only"
 // from "everyone"), with the bicycle detours; and public events with an
-// effect on traffic. Closures for other vehicles only, and motorway works
+// effect on traffic; and works marked "restriction for cyclists and
+// pedestrians" (a point, restriction: true). Closures for other vehicles only, and motorway works
 // of Rijkswaterstaat, are left out. Phone numbers and e-mail addresses in
 // the notes are removed, and notes naming a contact person are dropped.
 import { createReadStream, writeFileSync } from "node:fs";
@@ -25,6 +26,7 @@ const SIMPLIFY_M = 2;
 const MAX_FEED_AGE_H = 24;
 const MIN_NOTICES = 20;
 const NO_EFFECT = "Geen gevolgen voor verkeer";
+const RESTRICTION_EFFECT = "Beperking voor langzaam verkeer";
 
 /** The feed's fixed phrases in English. Other text stays Dutch, in notes. */
 export const EFFECTS = {
@@ -175,7 +177,10 @@ export function parseSituation(xml, from, to) {
   const times = timesOf(main.xml, from, to);
   const at = [Number(one(main.xml, /<loc:longitude>([^<]*)/)), Number(one(main.xml, /<loc:latitude>([^<]*)/))].map(r5);
   const point = at.every(Number.isFinite) && inArea(at) ? at : undefined;
-  if (closures.length === 0 && !(event && times.length > 0 && point && effect && effect !== NO_EFFECT)) return null;
+  // Works that the road authority marked as restricting cyclists and pedestrians
+  // without closing a stretch for them: kept as a point (where the works are).
+  const restriction = !event && closures.length === 0 && effect === RESTRICTION_EFFECT && times.length > 0 && !!point;
+  if (closures.length === 0 && !restriction && !(event && times.length > 0 && point && effect && effect !== NO_EFFECT)) return null;
   // Title: "<street and town> <kind of work> <details>"; cause: "<kind of work>, <details>".
   const title = (comments(main.xml, "internalNote")[0] ?? "").replace(/\s*\(\d+\)$/, "");
   const cause = cleanText(one(main.xml, /<sit:causeDescription>.*?<com:value(?: [^>]*)?>([^<]*)/s) ?? "");
@@ -201,6 +206,7 @@ export function parseSituation(xml, from, to) {
   const notes = [...new Set(raw.filter((n) => n.length > 2 && n !== place && !DROP_NOTE.test(n)).map((n) => NOTES.find(([re]) => re.test(n))?.[1] ?? n))];
   if (notes.length > 0) out.notes = notes.slice(0, 4).map((n) => (n.length > 400 ? `${n.slice(0, 397)}...` : n));
   if (point) out.at = point;
+  if (restriction) out.restriction = true;
   if (detours.length > 0) out.detours = detours;
   return out;
 }
@@ -254,6 +260,7 @@ async function main() {
   writeFileSync(out, json + "\n");
   const count = (b) => notices.filter((n) => n.closures.some((c) => c.bike === b)).length;
   console.log(`${seen} situations, ${notices.length} kept: ${count("closed")} closed for bikes, ${count("maybe")} unclear, ` +
+    `${notices.filter((n) => n.restriction).length} restrictions, ` +
     `${notices.filter((n) => n.kind === "event").length} events; ${json.length} bytes`);
 }
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) await main();

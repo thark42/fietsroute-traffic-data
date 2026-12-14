@@ -21,6 +21,8 @@ is about 175 MB of XML, too much for a phone.
 | `times` | `[start, end]` in unix seconds; `end` null = open |
 | `closures[]` | `line` (`[lon, lat]`, in the closed direction), `times`, and `bike` |
 | `detours[]` | signposted detours for cyclists |
+| `at` | `[lon, lat]` of an event, or of works with `restriction` |
+| `restriction` | `true`: works the road authority marked as a restriction for cyclists and pedestrians without closing a stretch for them (`closures` is empty; only the point is known) |
 
 `bike` is `closed` when the road authority marked the closure as applying to
 bicycles, and `maybe` when the feed does not say whom it applies to (it does

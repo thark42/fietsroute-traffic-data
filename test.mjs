@@ -37,4 +37,14 @@ const race = (effect) => rec("PublicEvent", `${at}<sit:publicEventType>bicycleRa
 assert.equal(p(race("Weg dicht in beide richtingen")).eventType, "bicycleRace");
 assert.deepEqual(p(race("Weg dicht in beide richtingen")).at, [4.3, 52.07]);
 assert.equal(p(race("Geen gevolgen voor verkeer")), null, "event without effect");
+// Works restricting cyclists and pedestrians, without a closure for them: a point.
+const slow = (effect, where = at) => rec("MaintenanceWorks", `${where}` + note("Laan Test Den Haag Kabels / Leidingen (9)", "internalNote") + note(effect, "warning"));
+const r = p(slow("Beperking voor langzaam verkeer"));
+assert.equal(r.restriction, true);
+assert.deepEqual(r.at, [4.3, 52.07]);
+assert.deepEqual(r.closures, []);
+assert.equal(r.effect, "Restrictions for cyclists and pedestrians");
+assert.equal(p(slow("Snelheidsbeperking")), null, "other effects without a closure");
+assert.equal(p(slow("Beperking voor langzaam verkeer", "<loc:latitude>51.0</loc:latitude><loc:longitude>5.5</loc:longitude>")), null, "outside the area");
+assert.equal(p(works, closure("bicycle")).restriction, undefined, "a closure is not a restriction");
 console.log("all checks passed");
